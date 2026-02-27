@@ -42,4 +42,4 @@ jobs:
           server-dir: ${{ secrets.FTP_SERVER_DIR || '/public_html/' }}
           dangerous-clean-slate: true
           exclude: |
-            node_modules
+            **/node_modules/**
