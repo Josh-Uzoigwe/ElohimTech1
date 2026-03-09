@@ -38,8 +38,8 @@ jobs:
           server: ${{ secrets.FTP_SERVER }}
           username: ${{ secrets.FTP_USERNAME }}
           password: ${{ secrets.FTP_PASSWORD }}
-          local-dir: frontend/
+          local-dir: frontend/out/
           server-dir: ${{ secrets.FTP_SERVER_DIR || '/public_html/' }}
-          dangerous-clean-slate: true
+          dangerous-clean-slate: true,
           exclude: |
-            **/node_modules/**
+            **/node_modules

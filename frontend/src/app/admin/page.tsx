@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import Image from 'next/image';
 import { motion } from 'framer-motion';
 import { Mail, Lock, AlertCircle } from 'lucide-react';
 import { authApi } from '@/lib/api';
@@ -43,6 +44,13 @@ export default function AdminLoginPage() {
             >
                 <div className={styles.header}>
                     <div className={styles.logo}>
+                        <Image
+                            src="/images/elohimtech-logo.jpg"
+                            alt="ElohimTech Logo"
+                            width={50}
+                            height={50}
+                            className={styles.logoImage}
+                        />
                         <span className={styles.logoText}>Elohim</span>
                         <span className={styles.logoAccent}>tech</span>
                     </div>

@@ -31,6 +31,17 @@
     align-items: center;
 }
 
+.logoWrapper {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.logoImage {
+    border-radius: 50%;
+    object-fit: cover;
+}
+
 .logoText {
     color: var(--color-text-primary);
 }

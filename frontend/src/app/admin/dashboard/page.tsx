@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
+import Image from 'next/image';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
     Package,
@@ -352,6 +353,13 @@ export default function AdminDashboard() {
             {/* Sidebar */}
             <aside className={styles.sidebar}>
                 <div className={styles.sidebarHeader}>
+                    <Image
+                        src="/images/elohimtech-logo.jpg"
+                        alt="ElohimTech Logo"
+                        width={36}
+                        height={36}
+                        className={styles.logoImage}
+                    />
                     <span className={styles.logoText}>Elohim</span>
                     <span className={styles.logoAccent}>tech</span>
                 </div>

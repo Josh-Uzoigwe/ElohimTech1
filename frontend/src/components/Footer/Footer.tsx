@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import Image from 'next/image';
 import { Mail, Phone, MapPin, Instagram, Twitter, Facebook } from 'lucide-react';
 import styles from './Footer.module.css';
 
@@ -11,6 +12,13 @@ export default function Footer() {
                 {/* Brand Column */}
                 <div className={styles.brandColumn}>
                     <div className={styles.logo}>
+                        <Image
+                            src="/images/elohimtech-logo.jpg"
+                            alt="ElohimTech Logo"
+                            width={40}
+                            height={40}
+                            className={styles.logoImage}
+                        />
                         <span className={styles.logoText}>Elohim</span>
                         <span className={styles.logoAccent}>tech</span>
                     </div>

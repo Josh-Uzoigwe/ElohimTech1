@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
+import Image from 'next/image';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Menu, X, ShoppingBag, Search, Laptop, Headphones } from 'lucide-react';
 import { ThemeToggle } from '@/components';
@@ -37,9 +38,18 @@ export default function Header() {
                 {/* Logo */}
                 <Link href="/" className={styles.logo}>
                     <motion.div
+                        className={styles.logoWrapper}
                         whileHover={{ scale: 1.05 }}
                         whileTap={{ scale: 0.95 }}
                     >
+                        <Image
+                            src="/images/elohimtech-logo.jpg"
+                            alt="ElohimTech Logo"
+                            width={40}
+                            height={40}
+                            className={styles.logoImage}
+                            priority
+                        />
                         <span className={styles.logoText}>Elohim</span>
                         <span className={styles.logoAccent}>tech</span>
                     </motion.div>
