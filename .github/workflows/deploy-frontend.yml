@@ -28,9 +28,14 @@ jobs:
         working-directory: frontend
         run: npm ci
 
-      - name: Build static export
+      - name: Build Next.js application
         working-directory: frontend
-        run: npm run build
+        env:
+          NEXT_PUBLIC_API_URL: ${{ secrets.NEXT_PUBLIC_API_URL }}
+        run: |
+          npm run build
+          mkdir -p deploy-dist
+          cp -r .next public package.json package-lock.json next.config.ts server.ts deploy-dist/
 
       - name: Deploy to FTP server
         uses: SamKirkland/FTP-Deploy-Action@v4.3.5
@@ -38,8 +43,12 @@ jobs:
           server: ${{ secrets.FTP_SERVER }}
           username: ${{ secrets.FTP_USERNAME }}
           password: ${{ secrets.FTP_PASSWORD }}
-          local-dir: frontend/out/
+          local-dir: frontend/deploy-dist/
           server-dir: ${{ secrets.FTP_SERVER_DIR || '/public_html/' }}
-          dangerous-clean-slate: true,
+          dangerous-clean-slate: false
           exclude: |
-            **/node_modules
+            **/.git*
+            **/.git*/**
+            **/node_modules/**
+            **/.next/cache/**
+            **/.env*

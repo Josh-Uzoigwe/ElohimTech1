@@ -1,67 +1,59 @@
 # Elohimtech Gadgets E-Commerce Platform
 
-A premium gadget e-commerce store with real-time availability tracking, unique product tags, and WhatsApp ordering.
+A full-stack gadget e-commerce platform with real-time unit-level inventory tracking, unique 6-character physical unit tags, WhatsApp ordering, and verifiable digital receipts.
 
 ## Project Structure
 
 ```
-Elohimtech1/
-├── frontend/          # Next.js 14 App
+ElohimTech1/
+├── frontend/          # Next.js 16 + React 19 + TypeScript Storefront & Admin UI
 │   └── src/
-│       ├── app/       # Pages
-│       ├── components # UI Components
-│       └── lib/       # API Client
+│       ├── app/       # Storefront, Catalog, Product Details, Receipt Verifier, Admin
+│       ├── components/# Reusable UI Components
+│       ├── context/   # Theme Context (Dark / Light with zero-FOUC SSR)
+│       ├── lib/       # Typed Axios API Client & Interceptors
+│       └── types/     # Shared TypeScript Domain Models
 │
-└── backend/           # Express + MongoDB API
+└── backend/           # Express + Mongoose + TypeScript REST API
     └── src/
-        ├── models/    # Mongoose Schemas
+        ├── config/    # Centralized Environment & Security Config
+        ├── models/    # Mongoose Schemas & Indexes
+        ├── middleware/# Auth, Rate Limiting, Security Headers & Error Handler
         ├── controllers/
         └── routes/
 ```
 
 ## Quick Start
 
-### 1. Start MongoDB
-Make sure MongoDB is running locally on port 27017.
+### 1. Configure Environment Variables
+Copy `.env.example` to `.env` (in `backend/`) and `.env.local` (in `frontend/`):
 
-### 2. Start Backend
+```bash
+cp backend/.env.example backend/.env
+cp frontend/.env.example frontend/.env.local
+```
+
+### 2. Start Backend API
+Ensure MongoDB is running locally (or set `MONGODB_URI` in `backend/.env`):
 ```bash
 cd backend
+npm install
 npm run dev
 ```
-Server runs on http://localhost:5000
+API runs on `http://localhost:5000` (health check: `GET /api/health`).
 
-### 3. Start Frontend
+### 3. Start Frontend App
 ```bash
 cd frontend
+npm install
 npm run dev
 ```
-App runs on http://localhost:3000
+Storefront runs on `http://localhost:3000`.
 
-## Features
+## Key Features
 
-- **Product Catalog**: Browse laptops and accessories
-- **Unit Tags**: 6-character unique identifier per product unit
-- **WhatsApp Ordering**: One-click order via WhatsApp
-- **Admin Dashboard**: Manage products, units, and orders
-- **Receipt System**: Digital receipts for confirmed sales
-
-## Default Admin
-
-- Email: admin@elohimtech.com
-- Password: Admin@123
-
-## API Endpoints
-
-| Endpoint | Description |
-|----------|-------------|
-| GET /api/products | List all products |
-| GET /api/products/:id | Product details with units |
-| POST /api/auth/login | Admin login |
-| POST /api/units | Create unit tag |
-| POST /api/orders/confirm | Confirm sale |
-
-## WhatsApp Contact
-
-- Phone: +234 813 105 1818
-- Email: elohimtech001@gmail.com
+- **Product Catalog**: Browse Laptops, Phones, Tablets, and Accessories with search, brand, price, and live availability filters.
+- **Physical Unit Tags**: Cryptographically generated 6-character alphanumeric tag per physical unit (`available`, `coming_soon`, `taken`).
+- **Atomic Sale Confirmation**: Prevents double-selling concurrent units and automatically restocks units if an order is cancelled.
+- **Digital Receipt Verification**: Customers can verify and print their receipt at `/receipt?id=RCP-XXXXXXXX`.
+- **Admin Portal (`/admin`)**: Responsive dashboard for products, featured toggles, technical specs, unit tags, order lifecycle, and Cloudinary media uploads.

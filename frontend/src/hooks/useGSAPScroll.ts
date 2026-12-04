@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { DependencyList, useEffect, useRef } from 'react';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 
@@ -22,7 +22,7 @@ interface ScrollAnimationOptions {
 export function useGSAPScrollAnimation<T extends HTMLElement>(
     animationCallback: (element: T, gsapInstance: typeof gsap) => gsap.core.Timeline | gsap.core.Tween | void,
     options: ScrollAnimationOptions = {},
-    deps: any[] = []
+    deps: DependencyList = []
 ) {
     const elementRef = useRef<T>(null);
 
@@ -41,13 +41,14 @@ export function useGSAPScrollAnimation<T extends HTMLElement>(
                     scrub: options.scrub || false,
                     markers: options.markers || false,
                     toggleActions: options.toggleActions || 'play none none none',
-                    animation: animation,
+                    animation,
                     once: options.once ?? true,
                 });
             }
         }, element);
 
         return () => ctx.revert();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, deps);
 
     return elementRef;
@@ -55,59 +56,59 @@ export function useGSAPScrollAnimation<T extends HTMLElement>(
 
 // Preset scroll animations
 export const scrollAnimations = {
-    fadeInUp: (element: HTMLElement, gsap: typeof import('gsap').gsap) => {
-        return gsap.fromTo(
+    fadeInUp: (element: HTMLElement, gsapInstance: typeof gsap) => {
+        return gsapInstance.fromTo(
             element,
             { opacity: 0, y: 60 },
             { opacity: 1, y: 0, duration: 1, ease: 'power3.out' }
         );
     },
 
-    fadeInLeft: (element: HTMLElement, gsap: typeof import('gsap').gsap) => {
-        return gsap.fromTo(
+    fadeInLeft: (element: HTMLElement, gsapInstance: typeof gsap) => {
+        return gsapInstance.fromTo(
             element,
             { opacity: 0, x: -60 },
             { opacity: 1, x: 0, duration: 1, ease: 'power3.out' }
         );
     },
 
-    fadeInRight: (element: HTMLElement, gsap: typeof import('gsap').gsap) => {
-        return gsap.fromTo(
+    fadeInRight: (element: HTMLElement, gsapInstance: typeof gsap) => {
+        return gsapInstance.fromTo(
             element,
             { opacity: 0, x: 60 },
             { opacity: 1, x: 0, duration: 1, ease: 'power3.out' }
         );
     },
 
-    scaleIn: (element: HTMLElement, gsap: typeof import('gsap').gsap) => {
-        return gsap.fromTo(
+    scaleIn: (element: HTMLElement, gsapInstance: typeof gsap) => {
+        return gsapInstance.fromTo(
             element,
             { opacity: 0, scale: 0.8 },
             { opacity: 1, scale: 1, duration: 1, ease: 'back.out(1.7)' }
         );
     },
 
-    staggerChildren: (element: HTMLElement, gsap: typeof import('gsap').gsap, selector = '.animate-item') => {
+    staggerChildren: (element: HTMLElement, gsapInstance: typeof gsap, selector = '.animate-item') => {
         const children = element.querySelectorAll(selector);
-        return gsap.fromTo(
+        return gsapInstance.fromTo(
             children,
             { opacity: 0, y: 40 },
             { opacity: 1, y: 0, duration: 0.8, stagger: 0.15, ease: 'power3.out' }
         );
     },
 
-    parallax: (element: HTMLElement, gsap: typeof import('gsap').gsap, speed = 0.3) => {
-        return gsap.to(element, {
+    parallax: (element: HTMLElement, gsapInstance: typeof gsap, speed = 0.3) => {
+        return gsapInstance.to(element, {
             y: () => window.innerHeight * speed,
             ease: 'none',
         });
     },
 
-    reveal: (element: HTMLElement, gsap: typeof import('gsap').gsap) => {
+    reveal: (element: HTMLElement, gsapInstance: typeof gsap) => {
         const content = element.querySelector('.reveal-content');
         const cover = element.querySelector('.reveal-cover');
 
-        const tl = gsap.timeline();
+        const tl = gsapInstance.timeline();
         if (cover) {
             tl.to(cover, { scaleX: 0, duration: 0.8, ease: 'power4.inOut', transformOrigin: 'right' });
         }
@@ -117,28 +118,45 @@ export const scrollAnimations = {
         return tl;
     },
 
-    textReveal: (element: HTMLElement, gsap: typeof import('gsap').gsap) => {
-        // Split text into words for animation
+    textReveal: (element: HTMLElement, gsapInstance: typeof gsap) => {
+        // Build word nodes via safe DOM APIs instead of innerHTML
         const text = element.textContent || '';
-        element.innerHTML = text.split(' ').map(word =>
-            `<span style="display:inline-block;overflow:hidden;"><span style="display:inline-block;" class="word">${word}</span></span>`
-        ).join(' ');
+        const words = text.trim().split(/\s+/).filter(Boolean);
+        element.replaceChildren();
 
-        return gsap.fromTo(
+        words.forEach((word, index) => {
+            const outer = document.createElement('span');
+            outer.style.display = 'inline-block';
+            outer.style.overflow = 'hidden';
+
+            const inner = document.createElement('span');
+            inner.style.display = 'inline-block';
+            inner.className = 'word';
+            inner.textContent = word;
+
+            outer.appendChild(inner);
+            element.appendChild(outer);
+
+            if (index < words.length - 1) {
+                element.appendChild(document.createTextNode(' '));
+            }
+        });
+
+        return gsapInstance.fromTo(
             element.querySelectorAll('.word'),
             { y: '100%', opacity: 0 },
             { y: '0%', opacity: 1, duration: 0.8, stagger: 0.05, ease: 'power3.out' }
         );
     },
 
-    floatingElements: (element: HTMLElement, gsap: typeof import('gsap').gsap) => {
+    floatingElements: (element: HTMLElement, gsapInstance: typeof gsap) => {
         const items = element.querySelectorAll('.float-item');
         items.forEach((item, i) => {
-            gsap.to(item, {
-                y: gsap.utils.random(-20, 20),
-                x: gsap.utils.random(-10, 10),
-                rotation: gsap.utils.random(-5, 5),
-                duration: gsap.utils.random(2, 4),
+            gsapInstance.to(item, {
+                y: gsapInstance.utils.random(-20, 20),
+                x: gsapInstance.utils.random(-10, 10),
+                rotation: gsapInstance.utils.random(-5, 5),
+                duration: gsapInstance.utils.random(2, 4),
                 repeat: -1,
                 yoyo: true,
                 ease: 'sine.inOut',

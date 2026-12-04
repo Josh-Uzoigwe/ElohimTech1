@@ -1,134 +1,174 @@
-import { v2 as cloudinary } from 'cloudinary';
-import { Request, Response } from 'express';
+import { v2 as cloudinary, UploadApiResponse } from 'cloudinary';
+import { Request, Response, NextFunction } from 'express';
+import mongoose from 'mongoose';
 import multer from 'multer';
 import { Product } from '../models';
+import { env } from '../config/env';
 
-// Configure Cloudinary
-cloudinary.config({
-    cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
-    api_key: process.env.CLOUDINARY_API_KEY,
-    api_secret: process.env.CLOUDINARY_API_SECRET,
-});
+function ensureCloudinaryConfigured(): boolean {
+    const { cloudName, apiKey, apiSecret } = env.cloudinary;
+    if (!cloudName || !apiKey || !apiSecret) {
+        return false;
+    }
+    cloudinary.config({
+        cloud_name: cloudName,
+        api_key: apiKey,
+        api_secret: apiSecret,
+        secure: true,
+    });
+    return true;
+}
+
+function extractCloudinaryPublicId(url: string): string | null {
+    if (!url.includes('res.cloudinary.com')) {
+        return null;
+    }
+    // Match everything after `/upload/` (and optional transformation/version segments) without file extension
+    const match = url.match(/\/upload\/(?:.*\/)?v\d+\/(.+)\.[a-zA-Z0-9]+$/) || url.match(/\/upload\/(.+)\.[a-zA-Z0-9]+$/);
+    return match?.[1] || null;
+}
 
 // Multer memory storage for handling file uploads
 const storage = multer.memoryStorage();
 export const upload = multer({
     storage,
     limits: { fileSize: 10 * 1024 * 1024 }, // 10MB limit
-    fileFilter: (req, file, cb) => {
+    fileFilter: (_req, file, cb) => {
         if (file.mimetype.startsWith('image/') || file.mimetype.startsWith('video/')) {
             cb(null, true);
         } else {
             cb(new Error('Only image and video files are allowed'));
         }
-    }
+    },
 });
 
 // Upload media to Cloudinary
-export const uploadMedia = async (req: Request, res: Response) => {
+export const uploadMedia = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
         if (!req.file) {
-            return res.status(400).json({ message: 'No file uploaded' });
+            res.status(400).json({ message: 'No file uploaded' });
+            return;
         }
 
-        const { productId, mediaType } = req.body;
+        const { productId, mediaType } = req.body ?? {};
 
-        if (!productId) {
-            return res.status(400).json({ message: 'Product ID is required' });
+        if (typeof productId !== 'string' || !mongoose.isValidObjectId(productId)) {
+            res.status(400).json({ message: 'Valid Product ID is required' });
+            return;
         }
 
-        // Upload to Cloudinary
-        const result = await new Promise<any>((resolve, reject) => {
+        // Verify product exists BEFORE streaming file to Cloudinary
+        const product = await Product.findById(productId);
+        if (!product) {
+            res.status(404).json({ message: 'Product not found' });
+            return;
+        }
+
+        if (!ensureCloudinaryConfigured()) {
+            res.status(503).json({
+                message: 'Cloudinary media storage is not configured on the server. Set CLOUDINARY_* environment variables.',
+            });
+            return;
+        }
+
+        const isVideo = mediaType === 'video' || req.file.mimetype.startsWith('video/');
+        const resourceType: 'video' | 'image' = isVideo ? 'video' : 'image';
+        const fileBuffer = req.file.buffer;
+
+        const result = await new Promise<UploadApiResponse>((resolve, reject) => {
             const uploadStream = cloudinary.uploader.upload_stream(
                 {
                     folder: 'elohimtech',
-                    resource_type: mediaType === 'video' ? 'video' : 'image',
-                    transformation: mediaType === 'video'
+                    resource_type: resourceType,
+                    transformation: isVideo
                         ? [{ quality: 'auto' }]
                         : [{ width: 1200, height: 900, crop: 'limit', quality: 'auto' }],
                 },
-                (error, result) => {
-                    if (error) reject(error);
-                    else resolve(result);
+                (error, uploadResult) => {
+                    if (error || !uploadResult) {
+                        reject(error || new Error('Empty response from Cloudinary'));
+                    } else {
+                        resolve(uploadResult);
+                    }
                 }
             );
-            uploadStream.end(req.file!.buffer);
+            uploadStream.end(fileBuffer);
         });
 
-        // Update product with new media URL
-        const product = await Product.findById(productId);
-        if (!product) {
-            // Delete uploaded file if product not found
-            await cloudinary.uploader.destroy(result.public_id);
-            return res.status(404).json({ message: 'Product not found' });
+        try {
+            if (isVideo) {
+                product.media.videos.push(result.secure_url);
+            } else {
+                product.media.images.push(result.secure_url);
+            }
+            await product.save();
+        } catch (saveError) {
+            // Clean up orphaned asset in Cloudinary with matching resource_type
+            await cloudinary.uploader.destroy(result.public_id, { resource_type: resourceType }).catch(() => undefined);
+            throw saveError;
         }
-
-        if (mediaType === 'video') {
-            product.media.videos.push(result.secure_url);
-        } else {
-            product.media.images.push(result.secure_url);
-        }
-
-        await product.save();
 
         res.status(201).json({
             message: 'Media uploaded successfully',
             url: result.secure_url,
             publicId: result.public_id,
-            mediaType: mediaType || 'image',
+            mediaType: resourceType,
         });
     } catch (error) {
-        console.error('Upload error:', error);
-        res.status(500).json({ message: 'Failed to upload media' });
+        next(error);
     }
 };
 
-// Delete media from Cloudinary
-export const deleteMedia = async (req: Request, res: Response) => {
+// Delete media from product (and Cloudinary if hosted there)
+export const deleteMedia = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-        const { productId, url, mediaType } = req.body;
+        const { productId, url, mediaType } = req.body ?? {};
 
-        if (!productId || !url) {
-            return res.status(400).json({ message: 'Product ID and URL are required' });
+        if (typeof productId !== 'string' || !mongoose.isValidObjectId(productId) || typeof url !== 'string' || !url.trim()) {
+            res.status(400).json({ message: 'Valid Product ID and media URL are required' });
+            return;
         }
 
-        // Extract public ID from URL
-        const urlParts = url.split('/');
-        const filenameWithExt = urlParts[urlParts.length - 1];
-        const publicId = `elohimtech/${filenameWithExt.split('.')[0]}`;
-
-        // Delete from Cloudinary
-        await cloudinary.uploader.destroy(publicId, {
-            resource_type: mediaType === 'video' ? 'video' : 'image',
-        });
-
-        // Remove from product
         const product = await Product.findById(productId);
         if (!product) {
-            return res.status(404).json({ message: 'Product not found' });
+            res.status(404).json({ message: 'Product not found' });
+            return;
+        }
+
+        const publicId = extractCloudinaryPublicId(url);
+        if (publicId && ensureCloudinaryConfigured()) {
+            await cloudinary.uploader.destroy(publicId, {
+                resource_type: mediaType === 'video' ? 'video' : 'image',
+            });
         }
 
         if (mediaType === 'video') {
-            product.media.videos = product.media.videos.filter(v => v !== url);
+            product.media.videos = product.media.videos.filter((v) => v !== url);
         } else {
-            product.media.images = product.media.images.filter(i => i !== url);
+            product.media.images = product.media.images.filter((i) => i !== url);
         }
 
         await product.save();
 
         res.json({ message: 'Media deleted successfully' });
     } catch (error) {
-        console.error('Delete media error:', error);
-        res.status(500).json({ message: 'Failed to delete media' });
+        next(error);
     }
 };
 
 // Get all media for a product
-export const getProductMedia = async (req: Request, res: Response) => {
+export const getProductMedia = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-        const product = await Product.findById(req.params.productId);
+        const { productId } = req.params;
+        if (!mongoose.isValidObjectId(productId)) {
+            res.status(404).json({ message: 'Product not found' });
+            return;
+        }
+
+        const product = await Product.findById(productId);
         if (!product) {
-            return res.status(404).json({ message: 'Product not found' });
+            res.status(404).json({ message: 'Product not found' });
+            return;
         }
 
         res.json({
@@ -138,7 +178,6 @@ export const getProductMedia = async (req: Request, res: Response) => {
             videos: product.media.videos,
         });
     } catch (error) {
-        console.error('Get media error:', error);
-        res.status(500).json({ message: 'Server error' });
+        next(error);
     }
 };

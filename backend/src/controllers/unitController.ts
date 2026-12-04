@@ -1,19 +1,32 @@
-import { Request, Response } from 'express';
-import { Unit, Product } from '../models';
+import { Request, Response, NextFunction } from 'express';
+import mongoose, { FilterQuery } from 'mongoose';
+import { Unit, Product, UNIT_STATUSES, IUnit, UnitStatus } from '../models';
 
 // Create new unit/tag for a product
-export const createUnit = async (req: Request, res: Response) => {
+export const createUnit = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-        const { productId, status } = req.body;
+        const { productId, status } = req.body ?? {};
+
+        if (typeof productId !== 'string' || !mongoose.isValidObjectId(productId)) {
+            res.status(400).json({ message: 'Valid productId is required' });
+            return;
+        }
+
+        const desiredStatus: UnitStatus = status ? (String(status).trim() as UnitStatus) : 'available';
+        if (!UNIT_STATUSES.includes(desiredStatus)) {
+            res.status(400).json({ message: 'Invalid unit status' });
+            return;
+        }
 
         const product = await Product.findById(productId);
         if (!product) {
-            return res.status(404).json({ message: 'Product not found' });
+            res.status(404).json({ message: 'Product not found' });
+            return;
         }
 
         const unit = new Unit({
-            productId,
-            status: status || 'available',
+            productId: product._id,
+            status: desiredStatus,
         });
 
         await unit.save();
@@ -25,35 +38,65 @@ export const createUnit = async (req: Request, res: Response) => {
             productName: product.name,
         });
     } catch (error) {
-        console.error('Create unit error:', error);
-        res.status(500).json({ message: 'Server error' });
+        next(error);
     }
 };
 
 // Get units for a product
-export const getProductUnits = async (req: Request, res: Response) => {
+export const getProductUnits = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-        const units = await Unit.find({ productId: req.params.productId })
-            .populate('productId', 'name brand price');
+        const { productId } = req.params;
+        if (!mongoose.isValidObjectId(productId)) {
+            res.status(400).json({ message: 'Invalid product ID' });
+            return;
+        }
+
+        const units = await Unit.find({ productId })
+            .populate('productId', 'name brand price')
+            .sort({ createdAt: 1 });
         res.json(units);
     } catch (error) {
-        console.error('Get units error:', error);
-        res.status(500).json({ message: 'Server error' });
+        next(error);
     }
 };
 
 // Update unit status
-export const updateUnitStatus = async (req: Request, res: Response) => {
+export const updateUnitStatus = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-        const { status } = req.body;
+        const { status } = req.body ?? {};
         const { tag } = req.params;
 
-        const unit = await Unit.findOne({ uniqueTag: tag.toUpperCase() });
-        if (!unit) {
-            return res.status(404).json({ message: 'Unit not found' });
+        if (typeof tag !== 'string' || !tag.trim()) {
+            res.status(400).json({ message: 'Unit tag is required' });
+            return;
         }
 
-        unit.status = status;
+        if (typeof status !== 'string' || !UNIT_STATUSES.includes(status as UnitStatus)) {
+            res.status(400).json({ message: 'Status must be available, coming_soon, or taken' });
+            return;
+        }
+
+        if (status === 'taken') {
+            res.status(400).json({
+                message: 'Use Confirm Sale to mark a unit as sold so a customer receipt is generated',
+            });
+            return;
+        }
+
+        const unit = await Unit.findOne({ uniqueTag: tag.trim().toUpperCase() });
+        if (!unit) {
+            res.status(404).json({ message: 'Unit not found' });
+            return;
+        }
+
+        if (unit.status === 'taken') {
+            res.status(400).json({
+                message: 'Cannot directly modify a sold unit. Cancel the associated order first if needed.',
+            });
+            return;
+        }
+
+        unit.status = status as UnitStatus;
         await unit.save();
 
         res.json({
@@ -62,48 +105,72 @@ export const updateUnitStatus = async (req: Request, res: Response) => {
             status: unit.status,
         });
     } catch (error) {
-        console.error('Update unit error:', error);
-        res.status(500).json({ message: 'Server error' });
+        next(error);
     }
 };
 
 // Get unit by tag
-export const getUnitByTag = async (req: Request, res: Response) => {
+export const getUnitByTag = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-        const unit = await Unit.findOne({ uniqueTag: req.params.tag.toUpperCase() })
+        const { tag } = req.params;
+        if (typeof tag !== 'string' || !tag.trim()) {
+            res.status(400).json({ message: 'Unit tag is required' });
+            return;
+        }
+
+        const unit = await Unit.findOne({ uniqueTag: tag.trim().toUpperCase() })
             .populate('productId', 'name brand price media');
 
         if (!unit) {
-            return res.status(404).json({ message: 'Unit not found' });
+            res.status(404).json({ message: 'Unit not found' });
+            return;
         }
 
         res.json(unit);
     } catch (error) {
-        console.error('Get unit error:', error);
-        res.status(500).json({ message: 'Server error' });
+        next(error);
     }
 };
 
 // Delete unit
-export const deleteUnit = async (req: Request, res: Response) => {
+export const deleteUnit = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-        const unit = await Unit.findOneAndDelete({ uniqueTag: req.params.tag.toUpperCase() });
-        if (!unit) {
-            return res.status(404).json({ message: 'Unit not found' });
+        const { tag } = req.params;
+        if (typeof tag !== 'string' || !tag.trim()) {
+            res.status(400).json({ message: 'Unit tag is required' });
+            return;
         }
+
+        const unit = await Unit.findOne({ uniqueTag: tag.trim().toUpperCase() });
+        if (!unit) {
+            res.status(404).json({ message: 'Unit not found' });
+            return;
+        }
+
+        if (unit.status === 'taken') {
+            res.status(400).json({ message: 'Cannot delete a unit that has already been sold' });
+            return;
+        }
+
+        await unit.deleteOne();
         res.json({ message: 'Unit deleted' });
     } catch (error) {
-        console.error('Delete unit error:', error);
-        res.status(500).json({ message: 'Server error' });
+        next(error);
     }
 };
 
 // Get all units (admin)
-export const getAllUnits = async (req: Request, res: Response) => {
+export const getAllUnits = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
         const { status } = req.query;
-        const filter: any = {};
-        if (status) filter.status = status;
+        const filter: FilterQuery<IUnit> = {};
+        if (typeof status === 'string' && status.trim()) {
+            if (!UNIT_STATUSES.includes(status.trim() as UnitStatus)) {
+                res.status(400).json({ message: 'Invalid unit status filter' });
+                return;
+            }
+            filter.status = status.trim() as UnitStatus;
+        }
 
         const units = await Unit.find(filter)
             .populate('productId', 'name brand price')
@@ -111,7 +178,6 @@ export const getAllUnits = async (req: Request, res: Response) => {
 
         res.json(units);
     } catch (error) {
-        console.error('Get all units error:', error);
-        res.status(500).json({ message: 'Server error' });
+        next(error);
     }
 };

@@ -1,68 +1,118 @@
-import { Request, Response } from 'express';
-import { Order, Unit, Product } from '../models';
+import { Request, Response, NextFunction } from 'express';
+import { FilterQuery } from 'mongoose';
+import { Order, Unit, Product, ORDER_STATUSES, IOrder, OrderStatus } from '../models';
 
-// Confirm sale and create receipt
-export const confirmSale = async (req: Request, res: Response) => {
+function maskPhone(phone?: string): string | undefined {
+    if (!phone) return undefined;
+    const trimmed = phone.trim();
+    if (trimmed.length <= 4) return '****';
+    return `${'*'.repeat(Math.max(4, trimmed.length - 4))}${trimmed.slice(-4)}`;
+}
+
+function maskEmail(email?: string): string | undefined {
+    if (!email) return undefined;
+    const [local, domain] = email.split('@');
+    if (!local || !domain) return undefined;
+    const visible = local.slice(0, 1);
+    return `${visible}***@${domain}`;
+}
+
+// Confirm sale and create receipt (atomic against concurrent double-sales)
+export const confirmSale = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-        const { unitTag, customerName, customerPhone, customerEmail, notes } = req.body;
+        const { unitTag, customerName, customerPhone, customerEmail, notes } = req.body ?? {};
 
-        // Find and update unit
-        const unit = await Unit.findOne({ uniqueTag: unitTag.toUpperCase() });
+        if (typeof unitTag !== 'string' || !unitTag.trim()) {
+            res.status(400).json({ message: 'Unit tag is required' });
+            return;
+        }
+
+        if (typeof customerName !== 'string' || !customerName.trim()) {
+            res.status(400).json({ message: 'Customer name is required' });
+            return;
+        }
+
+        const normalizedTag = unitTag.trim().toUpperCase();
+
+        // Atomically claim the unit ONLY if its status is currently 'available'
+        const unit = await Unit.findOneAndUpdate(
+            { uniqueTag: normalizedTag, status: 'available' },
+            { $set: { status: 'taken' } },
+            { new: true }
+        );
+
         if (!unit) {
-            return res.status(404).json({ message: 'Unit not found' });
+            const existing = await Unit.findOne({ uniqueTag: normalizedTag });
+            if (!existing) {
+                res.status(404).json({ message: 'Unit not found' });
+                return;
+            }
+            res.status(409).json({
+                message:
+                    existing.status === 'taken'
+                        ? 'Unit has already been sold'
+                        : 'Unit is marked as coming soon and cannot be sold yet',
+            });
+            return;
         }
 
-        if (unit.status === 'taken') {
-            return res.status(400).json({ message: 'Unit already sold' });
+        try {
+            const product = await Product.findById(unit.productId);
+            if (!product) {
+                await Unit.updateOne({ _id: unit._id }, { $set: { status: 'available' } });
+                res.status(404).json({ message: 'Associated product not found' });
+                return;
+            }
+
+            const order = new Order({
+                unitTag: unit.uniqueTag,
+                productName: product.name,
+                customerName: customerName.trim(),
+                customerPhone: typeof customerPhone === 'string' && customerPhone.trim() ? customerPhone.trim() : undefined,
+                customerEmail: typeof customerEmail === 'string' && customerEmail.trim() ? customerEmail.trim() : undefined,
+                price: product.price,
+                notes: typeof notes === 'string' && notes.trim() ? notes.trim() : undefined,
+                status: 'confirmed',
+            });
+
+            await order.save();
+
+            res.status(201).json({
+                message: 'Sale confirmed',
+                receipt: {
+                    receiptId: order.receiptId,
+                    productName: order.productName,
+                    unitTag: order.unitTag,
+                    customerName: order.customerName,
+                    price: order.price,
+                    date: order.createdAt,
+                    status: order.status,
+                },
+            });
+        } catch (orderError) {
+            // Roll back unit status if order creation failed
+            await Unit.updateOne({ _id: unit._id }, { $set: { status: 'available' } });
+            throw orderError;
         }
-
-        const product = await Product.findById(unit.productId);
-        if (!product) {
-            return res.status(404).json({ message: 'Product not found' });
-        }
-
-        // Mark unit as taken
-        unit.status = 'taken';
-        await unit.save();
-
-        // Create order/receipt
-        const order = new Order({
-            unitTag: unit.uniqueTag,
-            productName: product.name,
-            customerName,
-            customerPhone,
-            customerEmail,
-            price: product.price,
-            notes,
-            status: 'confirmed',
-        });
-
-        await order.save();
-
-        res.status(201).json({
-            message: 'Sale confirmed',
-            receipt: {
-                receiptId: order.receiptId,
-                productName: order.productName,
-                unitTag: order.unitTag,
-                customerName: order.customerName,
-                price: order.price,
-                date: order.createdAt,
-                status: order.status,
-            },
-        });
     } catch (error) {
-        console.error('Confirm sale error:', error);
-        res.status(500).json({ message: 'Server error' });
+        next(error);
     }
 };
 
-// Get receipt by ID
-export const getReceipt = async (req: Request, res: Response) => {
+// Get receipt by ID (public — masks sensitive contact PII and omits internal admin notes)
+export const getReceipt = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-        const order = await Order.findOne({ receiptId: req.params.id });
+        const rawId = req.params.id;
+        if (typeof rawId !== 'string' || !rawId.trim()) {
+            res.status(400).json({ message: 'Receipt ID is required' });
+            return;
+        }
+
+        const normalizedReceiptId = rawId.trim().toUpperCase();
+        const order = await Order.findOne({ receiptId: normalizedReceiptId });
         if (!order) {
-            return res.status(404).json({ message: 'Receipt not found' });
+            res.status(404).json({ message: 'Receipt not found' });
+            return;
         }
 
         res.json({
@@ -70,51 +120,90 @@ export const getReceipt = async (req: Request, res: Response) => {
             productName: order.productName,
             unitTag: order.unitTag,
             customerName: order.customerName,
-            customerPhone: order.customerPhone,
-            customerEmail: order.customerEmail,
+            customerPhone: maskPhone(order.customerPhone),
+            customerEmail: maskEmail(order.customerEmail),
             price: order.price,
             date: order.createdAt,
             status: order.status,
-            notes: order.notes,
         });
     } catch (error) {
-        console.error('Get receipt error:', error);
-        res.status(500).json({ message: 'Server error' });
+        next(error);
     }
 };
 
-// Get all orders
-export const getOrders = async (req: Request, res: Response) => {
+// Get all orders (admin)
+export const getOrders = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
         const { status } = req.query;
-        const filter: any = {};
-        if (status) filter.status = status;
+        const filter: FilterQuery<IOrder> = {};
+        if (typeof status === 'string' && status.trim()) {
+            if (!ORDER_STATUSES.includes(status.trim() as OrderStatus)) {
+                res.status(400).json({ message: 'Invalid order status filter' });
+                return;
+            }
+            filter.status = status.trim() as OrderStatus;
+        }
 
         const orders = await Order.find(filter).sort({ createdAt: -1 });
         res.json(orders);
     } catch (error) {
-        console.error('Get orders error:', error);
-        res.status(500).json({ message: 'Server error' });
+        next(error);
     }
 };
 
-// Update order status
-export const updateOrderStatus = async (req: Request, res: Response) => {
+// Update order status (admin)
+export const updateOrderStatus = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-        const { status } = req.body;
-        const order = await Order.findOneAndUpdate(
-            { receiptId: req.params.id },
-            { status },
-            { new: true }
-        );
+        const { status } = req.body ?? {};
+        const receiptId = req.params.id?.trim().toUpperCase();
 
-        if (!order) {
-            return res.status(404).json({ message: 'Order not found' });
+        if (!receiptId) {
+            res.status(400).json({ message: 'Receipt ID is required' });
+            return;
         }
 
-        res.json(order);
+        if (typeof status !== 'string' || !ORDER_STATUSES.includes(status as OrderStatus)) {
+            res.status(400).json({ message: 'Invalid order status' });
+            return;
+        }
+
+        const existingOrder = await Order.findOne({ receiptId });
+        if (!existingOrder) {
+            res.status(404).json({ message: 'Order not found' });
+            return;
+        }
+
+        const previousStatus = existingOrder.status;
+        const nextStatus = status as OrderStatus;
+
+        // If re-activating a cancelled order, ensure the unit is still available
+        if (previousStatus === 'cancelled' && nextStatus !== 'cancelled') {
+            const reclaimed = await Unit.findOneAndUpdate(
+                { uniqueTag: existingOrder.unitTag, status: 'available' },
+                { $set: { status: 'taken' } },
+                { new: true }
+            );
+            if (!reclaimed) {
+                res.status(409).json({
+                    message: 'Cannot reactivate order because the unit is no longer available',
+                });
+                return;
+            }
+        }
+
+        existingOrder.status = nextStatus;
+        await existingOrder.save();
+
+        // If cancelling an active order, release the unit back to available inventory
+        if (previousStatus !== 'cancelled' && nextStatus === 'cancelled') {
+            await Unit.findOneAndUpdate(
+                { uniqueTag: existingOrder.unitTag, status: 'taken' },
+                { $set: { status: 'available' } }
+            );
+        }
+
+        res.json(existingOrder);
     } catch (error) {
-        console.error('Update order error:', error);
-        res.status(500).json({ message: 'Server error' });
+        next(error);
     }
 };

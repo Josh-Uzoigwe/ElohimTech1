@@ -2,29 +2,11 @@
 
 import { useState } from 'react';
 import { motion } from 'framer-motion';
+import Image from 'next/image';
 import Link from 'next/link';
+import type { Product } from '@/types';
+import { formatNaira } from '@/types';
 import styles from './ProductCard.module.css';
-
-interface Product {
-    _id: string;
-    name: string;
-    brand: string;
-    category: string;
-    price: number;
-    media: {
-        images: string[];
-    };
-    unitCounts?: {
-        available: number;
-        comingSoon: number;
-        total: number;
-    };
-    specifications: {
-        processor?: string;
-        ram?: string;
-        storage?: string;
-    };
-}
 
 interface ProductCardProps {
     product: Product;
@@ -35,56 +17,61 @@ export default function ProductCard({ product, index = 0 }: ProductCardProps) {
     const [imageLoaded, setImageLoaded] = useState(false);
     const [imageError, setImageError] = useState(false);
 
-    const formatPrice = (price: number) => {
-        return new Intl.NumberFormat('en-NG', {
-            style: 'currency',
-            currency: 'NGN',
-            minimumFractionDigits: 0,
-            maximumFractionDigits: 0,
-        }).format(price);
-    };
-
-    const getAvailabilityStatus = () => {
-        if (!product.unitCounts) return 'available';
+    const getAvailabilityStatus = (): 'available' | 'coming_soon' | 'taken' => {
+        if (!product.unitCounts) return 'taken';
         if (product.unitCounts.available > 0) return 'available';
         if (product.unitCounts.comingSoon > 0) return 'coming_soon';
         return 'taken';
     };
 
-    const getAvailabilityText = () => {
+    const getAvailabilityText = (): string => {
         const status = getAvailabilityStatus();
-        if (status === 'available') return `${product.unitCounts?.available || 0} Available`;
+        if (status === 'available') {
+            const count = product.unitCounts?.available ?? 0;
+            return `${count} ${count === 1 ? 'Unit' : 'Units'} Left`;
+        }
         if (status === 'coming_soon') return 'Coming Soon';
-        return 'Sold Out';
+        return 'Out of Stock';
     };
 
-    // Get image source - fallback to placeholder if no image
+    const quickSpecs = [
+        product.specifications?.processor,
+        product.specifications?.ram,
+        product.specifications?.storage,
+        product.specifications?.battery,
+        product.specifications?.ports,
+    ]
+        .filter((s): s is string => Boolean(s))
+        .slice(0, 2);
+
     const imageUrl = product.media?.images?.[0];
-    const hasImage = imageUrl && !imageError;
+    const hasImage = Boolean(imageUrl) && !imageError;
+    const status = getAvailabilityStatus();
 
     return (
-        <motion.div
+        <motion.article
             className={styles.card}
             initial={{ opacity: 0, y: 30 }}
             whileInView={{ opacity: 1, y: 0 }}
             viewport={{ once: true, margin: '-50px' }}
             transition={{ duration: 0.4, delay: Math.min(index * 0.08, 0.3) }}
-            whileHover={{ y: -8 }}
+            whileHover={{ y: -6 }}
         >
             <Link href={`/products/${product._id}`} className={styles.link}>
                 {/* Image Container */}
                 <div className={styles.imageContainer}>
-                    {hasImage ? (
-                        <img
+                    {hasImage && imageUrl ? (
+                        <Image
                             src={imageUrl}
                             alt={product.name}
+                            fill
+                            sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
                             className={`${styles.productImage} ${imageLoaded ? styles.loaded : ''}`}
-                            loading="lazy"
                             onLoad={() => setImageLoaded(true)}
                             onError={() => setImageError(true)}
                         />
                     ) : (
-                        <div className={styles.imagePlaceholder}>
+                        <div className={styles.imagePlaceholder} aria-hidden="true">
                             <svg viewBox="0 0 200 150" fill="none" xmlns="http://www.w3.org/2000/svg">
                                 <rect x="30" y="10" width="140" height="90" rx="4" fill="#1a1a24" stroke="#2a2a3d" strokeWidth="1" />
                                 <rect x="35" y="15" width="130" height="80" rx="2" fill="#0a0a0f" />
@@ -98,7 +85,7 @@ export default function ProductCard({ product, index = 0 }: ProductCardProps) {
                     <span className={styles.categoryBadge}>{product.category}</span>
 
                     {/* Availability Badge */}
-                    <span className={`${styles.availabilityBadge} ${styles[getAvailabilityStatus()]}`}>
+                    <span className={`${styles.availabilityBadge} ${styles[status]}`}>
                         {getAvailabilityText()}
                     </span>
                 </div>
@@ -110,23 +97,20 @@ export default function ProductCard({ product, index = 0 }: ProductCardProps) {
 
                     {/* Quick Specs */}
                     <div className={styles.specs}>
-                        {product.specifications?.ram && (
-                            <span className={styles.spec}>{product.specifications.ram}</span>
-                        )}
-                        {product.specifications?.storage && (
-                            <span className={styles.spec}>{product.specifications.storage}</span>
-                        )}
+                        {quickSpecs.map((spec, idx) => (
+                            <span key={idx} className={styles.spec}>
+                                {spec}
+                            </span>
+                        ))}
                     </div>
 
                     {/* Price */}
                     <div className={styles.priceRow}>
-                        <span className={styles.price}>{formatPrice(product.price)}</span>
-                        <span className={styles.viewDetails}>
-                            View Details →
-                        </span>
+                        <span className={styles.price}>{formatNaira(product.price)}</span>
+                        <span className={styles.viewDetails}>View Details →</span>
                     </div>
                 </div>
             </Link>
-        </motion.div>
+        </motion.article>
     );
 }

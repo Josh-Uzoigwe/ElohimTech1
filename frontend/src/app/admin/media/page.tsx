@@ -2,27 +2,23 @@
 
 import { useEffect, useState, useRef } from 'react';
 import { useRouter } from 'next/navigation';
-import { motion, AnimatePresence } from 'framer-motion';
+import Image from 'next/image';
 import {
     ArrowLeft,
     Upload,
     Image as ImageIcon,
     Video,
-    X,
     Trash2,
-    Check,
-    Loader2
+    Loader2,
+    AlertCircle,
+    CheckCircle2,
 } from 'lucide-react';
 import Link from 'next/link';
-import { productsApi, mediaApi } from '@/lib/api';
+import { productsApi, mediaApi, extractErrorMessage } from '@/lib/api';
+import type { Product } from '@/types';
 import styles from './page.module.css';
 
-interface Product {
-    _id: string;
-    name: string;
-    brand: string;
-    media: { images: string[]; videos: string[] };
-}
+const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024; // 10MB
 
 export default function MediaUploadPage() {
     const router = useRouter();
@@ -32,84 +28,116 @@ export default function MediaUploadPage() {
     const [loading, setLoading] = useState(true);
     const [uploading, setUploading] = useState(false);
     const [uploadProgress, setUploadProgress] = useState(0);
-    const [mediaType, setMediaType] = useState<'image' | 'video'>('image');
     const [dragOver, setDragOver] = useState(false);
+    const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
     useEffect(() => {
         const token = localStorage.getItem('adminToken');
         if (!token) {
-            router.push('/admin');
+            router.replace('/admin');
             return;
         }
-        fetchProducts();
-    }, []);
+        void fetchProducts();
+    }, [router]);
 
     const fetchProducts = async () => {
         try {
             const response = await productsApi.getAll();
             setProducts(response.data);
         } catch (error) {
-            console.error('Failed to fetch products:', error);
+            setFeedback({ type: 'error', message: extractErrorMessage(error, 'Failed to load products') });
         } finally {
             setLoading(false);
         }
     };
 
-    const handleFileSelect = async (files: FileList | null) => {
-        if (!files || !selectedProduct) return;
+    const refreshProductMedia = async (productId: string) => {
+        const response = await mediaApi.getProductMedia(productId);
+        const updatedMedia = {
+            images: response.data.images,
+            videos: response.data.videos,
+        };
 
-        setUploading(true);
-        setUploadProgress(0);
+        setSelectedProduct((prev) =>
+            prev && prev._id === productId ? { ...prev, media: updatedMedia } : prev
+        );
+        setProducts((prev) =>
+            prev.map((p) => (p._id === productId ? { ...p, media: updatedMedia } : p))
+        );
+    };
+
+    const handleFileSelect = async (files: FileList | null) => {
+        if (!files || files.length === 0 || !selectedProduct) return;
+
+        setFeedback(null);
+        const validFiles: File[] = [];
 
         for (let i = 0; i < files.length; i++) {
             const file = files[i];
+            if (!file.type.startsWith('image/') && !file.type.startsWith('video/')) {
+                setFeedback({ type: 'error', message: `"${file.name}" is not a supported image or video file.` });
+                return;
+            }
+            if (file.size > MAX_FILE_SIZE_BYTES) {
+                setFeedback({ type: 'error', message: `"${file.name}" exceeds the 10MB file size limit.` });
+                return;
+            }
+            validFiles.push(file);
+        }
+
+        setUploading(true);
+        setUploadProgress(0);
+        let uploadedCount = 0;
+        let lastError = '';
+
+        for (let i = 0; i < validFiles.length; i++) {
+            const file = validFiles[i];
             const isVideo = file.type.startsWith('video/');
 
             try {
                 await mediaApi.upload(selectedProduct._id, file, isVideo ? 'video' : 'image');
-                setUploadProgress(((i + 1) / files.length) * 100);
+                uploadedCount += 1;
+                setUploadProgress(((i + 1) / validFiles.length) * 100);
             } catch (error) {
-                console.error('Upload failed:', error);
+                lastError = extractErrorMessage(error, `Failed to upload ${file.name}`);
             }
         }
 
-        // Refresh product data
-        await refreshProductMedia();
+        if (fileInputRef.current) {
+            fileInputRef.current.value = '';
+        }
+
+        await refreshProductMedia(selectedProduct._id).catch(() => undefined);
         setUploading(false);
         setUploadProgress(0);
-    };
 
-    const refreshProductMedia = async () => {
-        if (!selectedProduct) return;
-        try {
-            const response = await mediaApi.getProductMedia(selectedProduct._id);
-            setSelectedProduct(prev => prev ? {
-                ...prev,
-                media: {
-                    images: response.data.images,
-                    videos: response.data.videos
-                }
-            } : null);
-        } catch (error) {
-            console.error('Failed to refresh media:', error);
+        if (lastError) {
+            setFeedback({ type: 'error', message: lastError });
+        } else if (uploadedCount > 0) {
+            setFeedback({
+                type: 'success',
+                message: `Uploaded ${uploadedCount} ${uploadedCount === 1 ? 'file' : 'files'} successfully.`,
+            });
         }
     };
 
     const handleDelete = async (url: string, type: 'image' | 'video') => {
         if (!selectedProduct) return;
+        setFeedback(null);
 
         try {
             await mediaApi.delete(selectedProduct._id, url, type);
-            await refreshProductMedia();
+            await refreshProductMedia(selectedProduct._id);
+            setFeedback({ type: 'success', message: 'Media removed successfully.' });
         } catch (error) {
-            console.error('Failed to delete media:', error);
+            setFeedback({ type: 'error', message: extractErrorMessage(error, 'Failed to delete media') });
         }
     };
 
     const handleDrop = (e: React.DragEvent) => {
         e.preventDefault();
         setDragOver(false);
-        handleFileSelect(e.dataTransfer.files);
+        void handleFileSelect(e.dataTransfer.files);
     };
 
     return (
@@ -120,28 +148,46 @@ export default function MediaUploadPage() {
                     <ArrowLeft size={20} />
                     Back to Dashboard
                 </Link>
-                <h1 className={styles.title}>Media Upload</h1>
+                <h1 className={styles.title}>Media Manager</h1>
             </header>
 
             <div className={styles.container}>
+                {feedback && (
+                    <div
+                        className={`${styles.feedbackBanner} ${feedback.type === 'error' ? styles.feedbackError : styles.feedbackSuccess}`}
+                        role="alert"
+                    >
+                        {feedback.type === 'error' ? <AlertCircle size={18} /> : <CheckCircle2 size={18} />}
+                        <span>{feedback.message}</span>
+                    </div>
+                )}
+
                 {/* Product Selector */}
                 <div className={styles.productSelector}>
-                    <h2 className={styles.sectionTitle}>Select Product</h2>
+                    <h2 className={styles.sectionTitle}>1. Select Product</h2>
                     {loading ? (
                         <div className={styles.loading}>Loading products...</div>
                     ) : (
                         <div className={styles.productGrid}>
-                            {products.map(product => (
+                            {products.map((product) => (
                                 <button
+                                    type="button"
                                     key={product._id}
                                     className={`${styles.productCard} ${selectedProduct?._id === product._id ? styles.selected : ''}`}
-                                    onClick={() => setSelectedProduct(product)}
+                                    onClick={() => {
+                                        setSelectedProduct(product);
+                                        setFeedback(null);
+                                    }}
                                 >
                                     <span className={styles.productBrand}>{product.brand}</span>
                                     <span className={styles.productName}>{product.name}</span>
                                     <span className={styles.mediaCount}>
-                                        <ImageIcon size={14} /> {product.media?.images?.length || 0}
-                                        <Video size={14} /> {product.media?.videos?.length || 0}
+                                        <span>
+                                            <ImageIcon size={14} /> {product.media?.images?.length || 0}
+                                        </span>
+                                        <span>
+                                            <Video size={14} /> {product.media?.videos?.length || 0}
+                                        </span>
                                     </span>
                                 </button>
                             ))}
@@ -153,16 +199,28 @@ export default function MediaUploadPage() {
                 {selectedProduct && (
                     <div className={styles.uploadSection}>
                         <h2 className={styles.sectionTitle}>
-                            Upload Media for: <span className={styles.productHighlight}>{selectedProduct.name}</span>
+                            2. Manage Media for:{' '}
+                            <span className={styles.productHighlight}>{selectedProduct.name}</span>
                         </h2>
 
                         {/* Drag & Drop Zone */}
                         <div
                             className={`${styles.dropZone} ${dragOver ? styles.dragOver : ''}`}
-                            onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
+                            onDragOver={(e) => {
+                                e.preventDefault();
+                                setDragOver(true);
+                            }}
                             onDragLeave={() => setDragOver(false)}
                             onDrop={handleDrop}
-                            onClick={() => fileInputRef.current?.click()}
+                            onClick={() => !uploading && fileInputRef.current?.click()}
+                            role="button"
+                            tabIndex={0}
+                            onKeyDown={(e) => {
+                                if ((e.key === 'Enter' || e.key === ' ') && !uploading) {
+                                    e.preventDefault();
+                                    fileInputRef.current?.click();
+                                }
+                            }}
                         >
                             <input
                                 ref={fileInputRef}
@@ -170,7 +228,7 @@ export default function MediaUploadPage() {
                                 accept="image/*,video/*"
                                 multiple
                                 className={styles.fileInput}
-                                onChange={(e) => handleFileSelect(e.target.files)}
+                                onChange={(e) => void handleFileSelect(e.target.files)}
                             />
 
                             {uploading ? (
@@ -187,14 +245,10 @@ export default function MediaUploadPage() {
                             ) : (
                                 <>
                                     <Upload size={48} className={styles.uploadIcon} />
-                                    <p className={styles.dropText}>
-                                        Drag & drop images or videos here
-                                    </p>
-                                    <p className={styles.dropSubtext}>
-                                        or click to browse files
-                                    </p>
+                                    <p className={styles.dropText}>Drag &amp; drop images or videos here</p>
+                                    <p className={styles.dropSubtext}>or click to browse files</p>
                                     <p className={styles.fileTypes}>
-                                        Supports: JPG, PNG, WEBP, MP4, MOV (max 10MB)
+                                        Supports: JPG, PNG, WEBP, MP4, MOV (max 10MB per file)
                                     </p>
                                 </>
                             )}
@@ -206,11 +260,18 @@ export default function MediaUploadPage() {
                             {selectedProduct.media?.images?.length > 0 ? (
                                 <div className={styles.mediaGrid}>
                                     {selectedProduct.media.images.map((url, index) => (
-                                        <div key={index} className={styles.mediaItem}>
-                                            <img src={url} alt={`Product ${index + 1}`} />
+                                        <div key={`${url}-${index}`} className={styles.mediaItem}>
+                                            <Image
+                                                src={url}
+                                                alt={`${selectedProduct.name} ${index + 1}`}
+                                                fill
+                                                sizes="240px"
+                                            />
                                             <button
+                                                type="button"
                                                 className={styles.deleteButton}
-                                                onClick={() => handleDelete(url, 'image')}
+                                                onClick={() => void handleDelete(url, 'image')}
+                                                aria-label={`Delete image ${index + 1}`}
                                             >
                                                 <Trash2 size={16} />
                                             </button>
@@ -225,11 +286,13 @@ export default function MediaUploadPage() {
                             {selectedProduct.media?.videos?.length > 0 ? (
                                 <div className={styles.mediaGrid}>
                                     {selectedProduct.media.videos.map((url, index) => (
-                                        <div key={index} className={styles.mediaItem}>
+                                        <div key={`${url}-${index}`} className={styles.mediaItem}>
                                             <video src={url} controls />
                                             <button
+                                                type="button"
                                                 className={styles.deleteButton}
-                                                onClick={() => handleDelete(url, 'video')}
+                                                onClick={() => void handleDelete(url, 'video')}
+                                                aria-label={`Delete video ${index + 1}`}
                                             >
                                                 <Trash2 size={16} />
                                             </button>

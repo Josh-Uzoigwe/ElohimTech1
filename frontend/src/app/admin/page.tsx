@@ -1,11 +1,12 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 import Image from 'next/image';
 import { motion } from 'framer-motion';
-import { Mail, Lock, AlertCircle } from 'lucide-react';
-import { authApi } from '@/lib/api';
+import { Mail, Lock, AlertCircle, ArrowLeft } from 'lucide-react';
+import { authApi, extractErrorMessage } from '@/lib/api';
 import styles from './page.module.css';
 
 export default function AdminLoginPage() {
@@ -15,18 +16,33 @@ export default function AdminLoginPage() {
     const [error, setError] = useState('');
     const [loading, setLoading] = useState(false);
 
+    useEffect(() => {
+        const existingToken = localStorage.getItem('adminToken');
+        if (!existingToken) return;
+
+        authApi
+            .getProfile()
+            .then(() => {
+                router.replace('/admin/dashboard');
+            })
+            .catch(() => {
+                localStorage.removeItem('adminToken');
+                localStorage.removeItem('adminInfo');
+            });
+    }, [router]);
+
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
         setError('');
         setLoading(true);
 
         try {
-            const response = await authApi.login(email, password);
+            const response = await authApi.login(email.trim(), password);
             localStorage.setItem('adminToken', response.data.token);
             localStorage.setItem('adminInfo', JSON.stringify(response.data.admin));
             router.push('/admin/dashboard');
-        } catch (err: any) {
-            setError(err.response?.data?.message || 'Login failed. Please try again.');
+        } catch (err) {
+            setError(extractErrorMessage(err, 'Login failed. Please check your credentials and try again.'));
         } finally {
             setLoading(false);
         }
@@ -40,7 +56,7 @@ export default function AdminLoginPage() {
                 className={styles.loginCard}
                 initial={{ opacity: 0, y: 20 }}
                 animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.5 }}
+                transition={{ duration: 0.45 }}
             >
                 <div className={styles.header}>
                     <div className={styles.logo}>
@@ -55,46 +71,55 @@ export default function AdminLoginPage() {
                         <span className={styles.logoAccent}>tech</span>
                     </div>
                     <h1 className={styles.title}>Admin Portal</h1>
-                    <p className={styles.subtitle}>Sign in to manage your store</p>
+                    <p className={styles.subtitle}>Sign in to manage products, unit tags, and orders</p>
                 </div>
 
                 <form onSubmit={handleSubmit} className={styles.form}>
                     {error && (
                         <motion.div
                             className={styles.error}
+                            role="alert"
                             initial={{ opacity: 0, y: -10 }}
                             animate={{ opacity: 1, y: 0 }}
                         >
                             <AlertCircle size={18} />
-                            {error}
+                            <span>{error}</span>
                         </motion.div>
                     )}
 
                     <div className={styles.inputGroup}>
-                        <label className={styles.label}>Email</label>
+                        <label htmlFor="admin-email" className={styles.label}>
+                            Email
+                        </label>
                         <div className={styles.inputWrapper}>
                             <Mail size={18} className={styles.inputIcon} />
                             <input
+                                id="admin-email"
                                 type="email"
                                 value={email}
                                 onChange={(e) => setEmail(e.target.value)}
                                 placeholder="admin@elohimtech.com"
                                 className={styles.input}
+                                autoComplete="email"
                                 required
                             />
                         </div>
                     </div>
 
                     <div className={styles.inputGroup}>
-                        <label className={styles.label}>Password</label>
+                        <label htmlFor="admin-password" className={styles.label}>
+                            Password
+                        </label>
                         <div className={styles.inputWrapper}>
                             <Lock size={18} className={styles.inputIcon} />
                             <input
+                                id="admin-password"
                                 type="password"
                                 value={password}
                                 onChange={(e) => setPassword(e.target.value)}
                                 placeholder="••••••••"
                                 className={styles.input}
+                                autoComplete="current-password"
                                 required
                             />
                         </div>
@@ -104,15 +129,18 @@ export default function AdminLoginPage() {
                         type="submit"
                         className={styles.submitButton}
                         disabled={loading}
-                        whileHover={{ scale: 1.02 }}
-                        whileTap={{ scale: 0.98 }}
+                        whileHover={{ scale: 1.01 }}
+                        whileTap={{ scale: 0.99 }}
                     >
                         {loading ? 'Signing in...' : 'Sign In'}
                     </motion.button>
                 </form>
 
                 <div className={styles.footer}>
-                    <p>Default: admin@elohimtech.com / Admin@123</p>
+                    <Link href="/" className={styles.backStoreLink}>
+                        <ArrowLeft size={15} />
+                        Return to Storefront
+                    </Link>
                 </div>
             </motion.div>
         </div>

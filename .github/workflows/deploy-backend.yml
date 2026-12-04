@@ -28,9 +28,11 @@ jobs:
         working-directory: backend
         run: npm ci
 
-      - name: Build static export
+      - name: Typecheck and bundle backend
         working-directory: backend
-        run: npm run build
+        run: |
+          npm run build
+          cp package.json package-lock.json dist/
 
       - name: Deploy to FTP server
         uses: SamKirkland/FTP-Deploy-Action@v4.3.5
@@ -39,7 +41,10 @@ jobs:
           username: ${{ secrets.FTP_USERNAME }}
           password: ${{ secrets.FTP_PASSWORD }}
           local-dir: backend/dist/
-          server-dir: ${{ secrets.FTP_SERVER_DIR || '/public_html/' }}
-          dangerous-clean-slate: true,
+          server-dir: ${{ secrets.FTP_BACKEND_DIR || secrets.FTP_SERVER_DIR || '/api/' }}
+          dangerous-clean-slate: false
           exclude: |
-            **/node_modules
+            **/.git*
+            **/.git*/**
+            **/node_modules/**
+            **/.env*

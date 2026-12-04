@@ -157,7 +157,15 @@
     text-align: center;
 }
 
-.footer p {
-    font-size: 0.75rem;
+.backStoreLink {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.85rem;
     color: var(--color-text-muted);
+    transition: color 0.2s ease;
+}
+
+.backStoreLink:hover {
+    color: var(--color-primary);
 }

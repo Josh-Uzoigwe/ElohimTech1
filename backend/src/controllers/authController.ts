@@ -1,25 +1,34 @@
-import { Request, Response } from 'express';
+import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import { Admin } from '../models';
+import { env } from '../config/env';
+import { AuthRequest } from '../middleware/auth';
 
-export const login = async (req: Request, res: Response) => {
+export const login = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-        const { email, password } = req.body;
+        const { email, password } = req.body ?? {};
 
-        const admin = await Admin.findOne({ email });
+        if (typeof email !== 'string' || typeof password !== 'string' || !email.trim() || !password) {
+            res.status(400).json({ message: 'Valid email and password are required' });
+            return;
+        }
+
+        const normalizedEmail = email.trim().toLowerCase();
+        const admin = await Admin.findOne({ email: normalizedEmail });
         if (!admin) {
-            return res.status(401).json({ message: 'Invalid credentials' });
+            res.status(401).json({ message: 'Invalid credentials' });
+            return;
         }
 
         const isMatch = await admin.comparePassword(password);
         if (!isMatch) {
-            return res.status(401).json({ message: 'Invalid credentials' });
+            res.status(401).json({ message: 'Invalid credentials' });
+            return;
         }
 
-        const secret = process.env.JWT_SECRET || 'fallback-secret';
         const token = jwt.sign(
             { id: admin._id.toString() },
-            secret,
+            env.jwtSecret,
             { expiresIn: '7d' }
         );
 
@@ -32,44 +41,57 @@ export const login = async (req: Request, res: Response) => {
             },
         });
     } catch (error) {
-        console.error('Login error:', error);
-        res.status(500).json({ message: 'Server error' });
+        next(error);
     }
 };
 
-export const getProfile = async (req: Request & { adminId?: string }, res: Response) => {
+export const getProfile = async (req: AuthRequest, res: Response, next: NextFunction): Promise<void> => {
     try {
         const admin = await Admin.findById(req.adminId).select('-password');
         if (!admin) {
-            return res.status(404).json({ message: 'Admin not found' });
+            res.status(404).json({ message: 'Admin not found' });
+            return;
         }
         res.json(admin);
     } catch (error) {
-        console.error('Profile error:', error);
-        res.status(500).json({ message: 'Server error' });
+        next(error);
     }
 };
 
-export const changePassword = async (req: Request & { adminId?: string }, res: Response) => {
+export const changePassword = async (req: AuthRequest, res: Response, next: NextFunction): Promise<void> => {
     try {
-        const { currentPassword, newPassword } = req.body;
+        const { currentPassword, newPassword } = req.body ?? {};
 
-        if (!currentPassword || !newPassword) {
-            return res.status(400).json({ message: 'Current and new password are required' });
+        if (
+            typeof currentPassword !== 'string' ||
+            typeof newPassword !== 'string' ||
+            !currentPassword ||
+            !newPassword
+        ) {
+            res.status(400).json({ message: 'Current and new password are required' });
+            return;
         }
 
-        if (newPassword.length < 6) {
-            return res.status(400).json({ message: 'New password must be at least 6 characters' });
+        if (newPassword.length < 8) {
+            res.status(400).json({ message: 'New password must be at least 8 characters' });
+            return;
+        }
+
+        if (currentPassword === newPassword) {
+            res.status(400).json({ message: 'New password must be different from current password' });
+            return;
         }
 
         const admin = await Admin.findById(req.adminId);
         if (!admin) {
-            return res.status(404).json({ message: 'Admin not found' });
+            res.status(404).json({ message: 'Admin not found' });
+            return;
         }
 
         const isMatch = await admin.comparePassword(currentPassword);
         if (!isMatch) {
-            return res.status(401).json({ message: 'Current password is incorrect' });
+            res.status(401).json({ message: 'Current password is incorrect' });
+            return;
         }
 
         admin.password = newPassword;
@@ -77,7 +99,6 @@ export const changePassword = async (req: Request & { adminId?: string }, res: R
 
         res.json({ message: 'Password changed successfully' });
     } catch (error) {
-        console.error('Change password error:', error);
-        res.status(500).json({ message: 'Server error' });
+        next(error);
     }
 };

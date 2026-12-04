@@ -21,6 +21,8 @@
   --color-surface: #111118;
   --color-surface-elevated: #1a1a24;
   --color-border: #2a2a3d;
+  --color-header-scrolled: rgba(10, 10, 15, 0.88);
+  --color-hover-overlay: rgba(255, 255, 255, 0.05);
 
   /* Text Colors */
   --color-text-primary: #ffffff;
@@ -60,6 +62,8 @@
   --color-surface: #ffffff;
   --color-surface-elevated: #f1f5f9;
   --color-border: #e2e8f0;
+  --color-header-scrolled: rgba(255, 255, 255, 0.9);
+  --color-hover-overlay: rgba(15, 23, 42, 0.05);
 
   /* Text Colors */
   --color-text-primary: #0f172a;
@@ -196,4 +200,24 @@ img {
 ::selection {
   background: var(--color-primary);
   color: white;
+}
+
+/* Accessible keyboard focus ring */
+:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

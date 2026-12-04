@@ -1,12 +1,12 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
+import Link from 'next/link';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
-import { motion } from 'framer-motion';
+import { formatNaira } from '@/types';
 import styles from './ScrollShowcase.module.css';
 
-// Register GSAP plugins
 if (typeof window !== 'undefined') {
     gsap.registerPlugin(ScrollTrigger);
 }
@@ -27,11 +27,11 @@ export default function ScrollShowcase({ products }: ScrollShowcaseProps) {
 
     useEffect(() => {
         if (!containerRef.current || !titleRef.current || !cardsRef.current) return;
+        if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
 
         const ctx = gsap.context(() => {
-            // Title parallax effect
             gsap.to(titleRef.current, {
-                y: -100,
+                y: -60,
                 ease: 'none',
                 scrollTrigger: {
                     trigger: containerRef.current,
@@ -41,18 +41,16 @@ export default function ScrollShowcase({ products }: ScrollShowcaseProps) {
                 },
             });
 
-            // Cards horizontal scroll
             const cards = cardsRef.current?.querySelectorAll(`.${styles.showcaseCard}`);
             if (cards && cards.length > 0) {
                 gsap.fromTo(
                     cards,
-                    { x: 100, opacity: 0, rotateY: 15 },
+                    { x: 60, opacity: 0 },
                     {
                         x: 0,
                         opacity: 1,
-                        rotateY: 0,
-                        duration: 1,
-                        stagger: 0.2,
+                        duration: 0.8,
+                        stagger: 0.15,
                         ease: 'power3.out',
                         scrollTrigger: {
                             trigger: cardsRef.current,
@@ -63,7 +61,6 @@ export default function ScrollShowcase({ products }: ScrollShowcaseProps) {
                 );
             }
 
-            // Floating animation for decorative elements
             const floatElements = containerRef.current?.querySelectorAll(`.${styles.floatElement}`);
             floatElements?.forEach((el, i) => {
                 gsap.to(el, {
@@ -78,7 +75,6 @@ export default function ScrollShowcase({ products }: ScrollShowcaseProps) {
                 });
             });
 
-            // Gradient background shift on scroll
             gsap.to(containerRef.current, {
                 '--gradient-shift': '100%',
                 ease: 'none',
@@ -94,38 +90,35 @@ export default function ScrollShowcase({ products }: ScrollShowcaseProps) {
         return () => ctx.revert();
     }, [products]);
 
-    const formatPrice = (price: number) => {
-        return new Intl.NumberFormat('en-NG', {
-            style: 'currency',
-            currency: 'NGN',
-            minimumFractionDigits: 0,
-        }).format(price);
-    };
+    if (products.length === 0) return null;
 
     return (
         <section className={styles.showcase} ref={containerRef}>
-            {/* Decorative floating elements */}
-            <div className={`${styles.floatElement} ${styles.floatElement1}`} />
-            <div className={`${styles.floatElement} ${styles.floatElement2}`} />
-            <div className={`${styles.floatElement} ${styles.floatElement3}`} />
+            <div className={`${styles.floatElement} ${styles.floatElement1}`} aria-hidden="true" />
+            <div className={`${styles.floatElement} ${styles.floatElement2}`} aria-hidden="true" />
+            <div className={`${styles.floatElement} ${styles.floatElement3}`} aria-hidden="true" />
 
             <div className={styles.container}>
                 <h2 className={styles.title} ref={titleRef}>
-                    <span className={styles.titleLine}>Premium</span>
-                    <span className={styles.titleHighlight}>Experience</span>
+                    <span className={styles.titleLine}>Curated</span>
+                    <span className={styles.titleHighlight}>Flagships</span>
                 </h2>
 
                 <div className={styles.cardsWrapper} ref={cardsRef}>
                     {products.slice(0, 4).map((product, index) => (
-                        <div key={product._id} className={styles.showcaseCard}>
+                        <Link
+                            key={product._id}
+                            href={`/products/${product._id}`}
+                            className={styles.showcaseCard}
+                        >
                             <div className={styles.cardGlow} />
                             <span className={styles.cardIndex}>0{index + 1}</span>
                             <div className={styles.cardContent}>
                                 <span className={styles.cardBrand}>{product.brand}</span>
                                 <h3 className={styles.cardName}>{product.name}</h3>
-                                <span className={styles.cardPrice}>{formatPrice(product.price)}</span>
+                                <span className={styles.cardPrice}>{formatNaira(product.price)}</span>
                             </div>
-                        </div>
+                        </Link>
                     ))}
                 </div>
             </div>

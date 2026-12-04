@@ -114,8 +114,29 @@
 
 .emptyState {
     text-align: center;
-    padding: 60px;
+    padding: 60px 24px;
     color: var(--color-text-muted);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 16px;
+}
+
+.retryButton {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 20px;
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    color: var(--color-text-primary);
+    font-weight: 500;
+    transition: border-color 0.2s ease;
+}
+
+.retryButton:hover {
+    border-color: var(--color-primary);
 }
 
 .viewAllWrapper {
@@ -125,7 +146,7 @@
 }
 
 .viewAllButton {
-    display: flex;
+    display: inline-flex;
     align-items: center;
     gap: 10px;
     background: transparent;
@@ -136,12 +157,13 @@
     font-weight: 600;
     font-size: 1rem;
     cursor: pointer;
-    transition: all 0.3s ease;
+    transition: all 0.25s ease;
 }
 
 .viewAllButton:hover {
     border-color: var(--color-primary);
     color: var(--color-primary);
+    transform: translateY(-2px);
 }
 
 /* How It Works Section */
